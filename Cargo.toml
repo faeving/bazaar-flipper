@@ -1,0 +1,15 @@
+[package]
+name = "bazaar-flipper"
+version = "0.2.0"
+edition = "2021"
+description = "Desktop app that finds Bazaar flips on Hypixel SkyBlock"
+
+[dependencies]
+eframe = { version = "0.31", features = ["persistence"] }
+egui_extras = "0.31"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+
+[profile.release]
+opt-level = 3
+strip = true
