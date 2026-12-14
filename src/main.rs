@@ -1,4 +1,4 @@
-//! Bazaar Flipper: a desktop app for finding Hypixel SkyBlock Bazaar flips.
+//! bazauc: a desktop app for finding Hypixel SkyBlock Bazaar and Auction House flips.
 //!
 //! Bazaar rules used here (Hypixel SkyBlock Wiki, edited Nov 2026):
 //! * 1.25% tax on sales, -0.125% per Bazaar Flipper level (max 2 -> 1%).
@@ -295,7 +295,7 @@ struct Row {
 
 fn http() -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
-        .user_agent("bazaar-flipper/0.2")
+        .user_agent("bazauc/0.3")
         .timeout(Duration::from_secs(20))
         .build()
         .map_err(|e| e.to_string())
@@ -859,7 +859,7 @@ impl App {
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.heading(RichText::new("Bazaar Flipper").color(GOLD).strong());
+                ui.heading(RichText::new("bazauc").color(GOLD).strong());
                 ui.separator();
                 if ui.add_enabled(!self.loading, egui::Button::new("⟳ Refresh now")).clicked() {
                     self.refresh(ctx);
@@ -1648,11 +1648,12 @@ impl eframe::App for App {
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Bazaar Flipper - Hypixel SkyBlock")
+            .with_title("bazauc - Hypixel SkyBlock flipper")
             .with_inner_size([1450.0, 860.0])
             .with_min_inner_size([900.0, 500.0]),
         ..Default::default()
     };
+    // The app id stays "Bazaar Flipper" so saved settings and sale history carry over.
     eframe::run_native("Bazaar Flipper", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
 }
 

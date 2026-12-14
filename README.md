@@ -1,4 +1,4 @@
-# Bazaar Flipper
+# bazauc
 
 A desktop app (written in Rust with [egui](https://github.com/emilk/egui)) that finds profitable
 **Bazaar flips** in Hypixel SkyBlock using the public Hypixel API. No API key needed.
@@ -23,7 +23,7 @@ A desktop app (written in Rust with [egui](https://github.com/emilk/egui)) that 
 
 ## Download
 
-Grab `Bazaar-Flipper.exe` from the [Releases](../../releases) page and double-click it (Windows).
+Grab `bazauc.exe` from the [Releases](../../releases) page and double-click it (Windows).
 
 ## Build from source
 
@@ -31,7 +31,7 @@ Grab `Bazaar-Flipper.exe` from the [Releases](../../releases) page and double-cl
 cargo build --release
 ```
 
-The app is at `target/release/bazaar-flipper(.exe)`.
+The app is at `target/release/bazauc(.exe)`.
 
 ## Data sources
 

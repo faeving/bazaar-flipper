@@ -1,5 +1,5 @@
 [package]
-name = "bazaar-flipper"
+name = "bazauc"
 version = "0.3.0"
 edition = "2021"
 description = "Desktop app that finds Bazaar flips on Hypixel SkyBlock"
