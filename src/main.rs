@@ -21,6 +21,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
 
+mod auction;
+use auction::AhFilters;
+
 const BAZAAR_URL: &str = "https://api.hypixel.net/v2/skyblock/bazaar";
 const ITEMS_URL: &str = "https://api.hypixel.net/v2/resources/skyblock/items";
 const ELECTION_URL: &str = "https://api.hypixel.net/v2/resources/skyblock/election";
@@ -161,6 +164,8 @@ enum Msg {
     Bazaar(Result<Snapshot, String>),
     Items(Result<HashMap<String, ItemInfo>, String>),
     Mayor(Result<MayorInfo, String>),
+    Auctions(Result<auction::AhSnapshot, String>),
+    Ended(Result<Vec<auction::Sale>, String>),
 }
 
 /// Everything here is saved between app launches.
@@ -176,6 +181,9 @@ struct Saved {
     tab: Tab,
     sort: [(usize, bool); 3],
     plan_hours: f64,
+    ah: AhFilters,
+    ah_sort: (usize, bool),
+    sales: HashMap<String, Vec<(u64, f64)>>,
 }
 
 impl Default for Saved {
@@ -190,6 +198,9 @@ impl Default for Saved {
             tab: Tab::Flips,
             sort: [(6, true), (5, true), (6, true)],
             plan_hours: 2.0,
+            ah: AhFilters::default(),
+            ah_sort: (5, true),
+            sales: HashMap::new(),
         }
     }
 }
@@ -236,6 +247,7 @@ enum Tab {
     Npc,
     Watchlist,
     Planner,
+    Auction,
     Orders,
     Info,
 }
@@ -395,7 +407,7 @@ fn pretty_id(id: &str) -> String {
 
 fn coins(v: f64) -> String {
     let a = v.abs();
-    if a >= 1e9 {
+    if a >= 999_995_000.0 {
         format!("{:.2}B", v / 1e9)
     } else if a >= 1e6 {
         format!("{:.2}M", v / 1e6)
@@ -490,6 +502,13 @@ struct App {
     new_price: f64,
     new_amount: f64,
     last_alert_count: usize,
+    ah: Option<auction::AhSnapshot>,
+    ah_loading: bool,
+    ah_last: Option<Instant>,
+    ah_error: Option<String>,
+    ah_selected: Option<String>,
+    ended_last: Option<Instant>,
+    seen_ended: HashSet<String>,
 }
 
 impl App {
@@ -523,6 +542,13 @@ impl App {
             new_price: 0.0,
             new_amount: 1024.0,
             last_alert_count: 0,
+            ah: None,
+            ah_loading: false,
+            ah_last: None,
+            ah_error: None,
+            ah_selected: None,
+            ended_last: None,
+            seen_ended: HashSet::new(),
         };
         app.spawn(&cc.egui_ctx, || Msg::Items(fetch_items()));
         app.spawn(&cc.egui_ctx, || Msg::Mayor(fetch_mayor()));
@@ -720,8 +746,8 @@ impl App {
 
     // ---------- Generic sortable table ----------
 
-    fn draw_table(&mut self, ui: &mut egui::Ui, sort_idx: usize, headers: &[&str], mut rows: Vec<Row>) {
-        let (mut col, mut desc) = self.s.sort[sort_idx];
+    fn draw_table(&mut self, ui: &mut egui::Ui, sort_idx: usize, headers: &[&str], mut rows: Vec<Row>, auction: bool) {
+        let (mut col, mut desc) = if auction { self.s.ah_sort } else { self.s.sort[sort_idx] };
         if col >= headers.len() {
             col = 0;
         }
@@ -740,21 +766,25 @@ impl App {
         let mut toggle_fav: Option<String> = None;
         let mut new_sort: Option<usize> = None;
         let favs = &self.s.favorites;
-        let selected = self.selected.clone();
+        let selected = if auction { self.ah_selected.clone() } else { self.selected.clone() };
         let height = ui.available_height();
 
-        TableBuilder::new(ui)
+        let mut tb = TableBuilder::new(ui)
             .striped(true)
             .sense(Sense::click())
             .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-            .max_scroll_height(height)
-            .column(Column::exact(30.0))
-            .column(Column::initial(210.0).at_least(120.0).resizable(true).clip(true))
+            .max_scroll_height(height);
+        if !auction {
+            tb = tb.column(Column::exact(30.0));
+        }
+        tb.column(Column::initial(if auction { 300.0 } else { 210.0 }).at_least(120.0).resizable(true).clip(true))
             .columns(Column::auto().at_least(60.0).resizable(true), headers.len() - 1)
             .header(26.0, |mut header| {
-                header.col(|ui| {
-                    ui.label(RichText::new("★").color(GOLD));
-                });
+                if !auction {
+                    header.col(|ui| {
+                        ui.label(RichText::new("★").color(GOLD));
+                    });
+                }
                 for (i, h) in headers.iter().enumerate() {
                     header.col(|ui| {
                         let arrow = if i == col { if desc { " v" } else { " ^" } } else { "" };
@@ -772,13 +802,13 @@ impl App {
                 body.rows(26.0, rows.len(), |mut row| {
                     let r = &rows[row.index()];
                     row.set_selected(selected.as_deref() == Some(r.id.as_str()));
-                    row.col(|ui| {
+                    if !auction { row.col(|ui| {
                         let fav = favs.contains(&r.id);
                         let star = RichText::new(if fav { "★" } else { "☆" }).color(if fav { GOLD } else { Color32::GRAY });
                         if ui.add(egui::Button::new(star).frame(false)).on_hover_text("Add to / remove from Watchlist").clicked() {
                             toggle_fav = Some(r.id.clone());
                         }
-                    });
+                    }); }
                     for (text, color) in &r.cells {
                         row.col(|ui| {
                             let mut t = RichText::new(text);
@@ -805,12 +835,20 @@ impl App {
                 desc = i != 0; // names A-Z, numbers high-to-low
             }
         }
-        self.s.sort[sort_idx] = (col, desc);
+        if auction {
+            self.s.ah_sort = (col, desc);
+        } else {
+            self.s.sort[sort_idx] = (col, desc);
+        }
         if let Some(id) = toggle_fav {
             if !self.s.favorites.remove(&id) {
                 self.s.favorites.insert(id);
             }
         } else if let Some(id) = clicked {
+            if auction {
+                self.ah_selected = if self.ah_selected.as_ref() == Some(&id) { None } else { Some(id) };
+                return;
+            }
             self.selected = if self.selected.as_ref() == Some(&id) { None } else { Some(id) };
         }
     }
@@ -852,6 +890,7 @@ impl App {
                     (Tab::Npc, "NPC Flips".to_string()),
                     (Tab::Watchlist, format!("Watchlist ({})", self.s.favorites.len())),
                     (Tab::Planner, "Slot Planner".to_string()),
+                    (Tab::Auction, "Auction Flips".to_string()),
                     (Tab::Orders, orders_label),
                     (Tab::Info, "How it works".to_string()),
                 ] {
@@ -1364,6 +1403,18 @@ impl App {
                 p(ui, t);
             }
             ui.add_space(6.0);
+            ui.label(RichText::new("Auction flipping (the Auction Flips tab)").strong().color(GOLD));
+            for t in [
+                "• Buy a BIN that is listed below the other BINs of the same item, then re-list it just under the next cheapest.",
+                "• Items count as the same when their ID, rarity, stars, recombobulator, pet level, skin and attributes match. Enchants, reforges and gems are NOT compared: check the item in game.",
+                "• BIN listing fee: 1% under 10M, 2% from 10M to 100M, 2.5% above 100M. Collection tax: 1% when claiming over 1M (4x with Mayor Derpy).",
+                "• New BINs can't be bought for 20 seconds, and the API is up to 1 minute old, so bots often take the best deals first.",
+                "• You can have 14 auctions listed at once (+3 per co-op member).",
+                "• Sales seen / Median sale come from sold auctions the app records while it runs.",
+            ] {
+                p(ui, t);
+            }
+            ui.add_space(6.0);
             ui.label(RichText::new("Reading the numbers").strong().color(GOLD));
             for t in [
                 "• Sales/hour: the slower side of the flip (insta-sells fill your buy, insta-buys fill your sell).",
@@ -1413,6 +1464,18 @@ impl App {
                 Msg::Items(Err(e)) => self.error = Some(format!("item names: {e}")),
                 Msg::Mayor(Ok(m)) => self.mayor = Some(m),
                 Msg::Mayor(Err(_)) => {}
+                Msg::Auctions(r) => {
+                    self.ah_loading = false;
+                    match r {
+                        Ok(a) => {
+                            self.ah = Some(a);
+                            self.ah_error = None;
+                        }
+                        Err(e) => self.ah_error = Some(e),
+                    }
+                }
+                Msg::Ended(Ok(sales)) => self.record_sales(sales),
+                Msg::Ended(Err(_)) => {}
             }
         }
     }
@@ -1496,6 +1559,20 @@ impl eframe::App for App {
         if due {
             self.refresh(ctx);
         }
+        // Auctions: full download only while the Auction tab is open (it's ~47 pages).
+        if self.s.tab == Tab::Auction {
+            let ah_due = match self.ah_last {
+                None => true,
+                Some(t) => self.s.ah.auto_refresh && t.elapsed().as_secs() >= 60,
+            };
+            if ah_due {
+                self.refresh_auctions(ctx);
+            }
+        }
+        // Sold auctions are small: always collect them so sale prices build up.
+        if self.ended_last.map_or(true, |t| t.elapsed().as_secs() >= 60) {
+            self.refresh_ended(ctx);
+        }
         ctx.request_repaint_after(Duration::from_secs(1));
 
         self.top_bar(ctx);
@@ -1503,10 +1580,15 @@ impl eframe::App for App {
         if matches!(self.s.tab, Tab::Flips | Tab::Npc | Tab::Watchlist | Tab::Planner) {
             self.filters_panel(ctx);
         }
-        self.detail_panel(ctx);
+        if self.s.tab == Tab::Auction {
+            self.auction_filters_panel(ctx);
+            self.auction_detail_panel(ctx);
+        } else {
+            self.detail_panel(ctx);
+        }
 
         egui::CentralPanel::default().show(ctx, |ui| {
-            if self.snapshot.is_none() && !matches!(self.s.tab, Tab::Info | Tab::Orders) {
+            if self.snapshot.is_none() && !matches!(self.s.tab, Tab::Info | Tab::Orders | Tab::Auction) {
                 ui.centered_and_justified(|ui| {
                     if self.error.is_some() {
                         ui.label("Couldn't reach the Hypixel API. Check your internet, then press Refresh.");
@@ -1522,7 +1604,7 @@ impl eframe::App for App {
                     self.draw_table(ui, 0, &[
                         "Item", "Buy order @", "Sell offer @", "Profit/item", "ROI", "Sales/hour",
                         "Coins/hour", "Competition", "You can buy", "Budget profit", "Risk",
-                    ], rows);
+                    ], rows, false);
                 }
                 Tab::Npc => {
                     if self.items.is_empty() {
@@ -1533,7 +1615,7 @@ impl eframe::App for App {
                     self.draw_table(ui, 1, &[
                         "Item", "NPC pays", "Insta-buy @", "Profit (insta)", "Buy order @",
                         "Profit (order)", "Sales/hour", "Coins/hour", "Max / day",
-                    ], rows);
+                    ], rows, false);
                 }
                 Tab::Watchlist => {
                     if self.s.favorites.is_empty() {
@@ -1544,9 +1626,10 @@ impl eframe::App for App {
                     self.draw_table(ui, 2, &[
                         "Item", "Buy order @", "Sell offer @", "Profit/item", "ROI", "Sales/hour",
                         "Coins/hour", "Competition", "Risk",
-                    ], rows);
+                    ], rows, false);
                 }
                 Tab::Planner => self.planner_tab(ui),
+                Tab::Auction => self.auction_tab(ui),
                 Tab::Orders => self.orders_tab(ui),
                 Tab::Info => self.info_tab(ui),
             }

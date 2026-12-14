@@ -1,6 +1,6 @@
 [package]
 name = "bazaar-flipper"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Desktop app that finds Bazaar flips on Hypixel SkyBlock"
 
@@ -9,6 +9,10 @@ eframe = { version = "0.31", features = ["persistence"] }
 egui_extras = "0.31"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+flate2 = "1"
+fastnbt = "2"
 
 [profile.release]
 opt-level = 3

@@ -12,6 +12,10 @@ A desktop app (written in Rust with [egui](https://github.com/emilk/egui)) that 
 - **Slot Planner** – splits your budget across the best low-risk flips to fill your order slots.
 - **My Orders** – tracks your orders and alerts you (taskbar flash) when you're outbid or undercut,
   with a one-click "copy new price" button and a 7-day expiry countdown.
+- **Auction Flips** – downloads every active auction, decodes each item (stars, recomb, pet level, skins,
+  attributes, book enchants) and finds BINs listed below the next cheapest one. Profit is after the BIN listing
+  fee (1% / 2% / 2.5%) and collection tax, with recent sale prices recorded while the app runs, risk warnings
+  and one-click `/viewauction` copying.
 - **Auto tax** – 1.25% base, −0.125% per Bazaar Flipper level, ×4 when Mayor Derpy is elected
   (current mayor is read from the Hypixel election API).
 - **Risk warnings** – flags manipulated markets, low volume, heavy competition and the 0.1-coin anti-cheat cooldown.
@@ -34,6 +38,7 @@ The app is at `target/release/bazaar-flipper(.exe)`.
 - `https://api.hypixel.net/v2/skyblock/bazaar` – prices, order books, weekly volume
 - `https://api.hypixel.net/v2/resources/skyblock/items` – item names and NPC sell prices
 - `https://api.hypixel.net/v2/resources/skyblock/election` – current mayor (tax effects)
+- `https://api.hypixel.net/v2/skyblock/auctions` and `.../auctions_ended` – active and recently sold auctions
 
 Bazaar rules follow the Hypixel SkyBlock Wiki (Nov 2026). Profit numbers are estimates: other flippers
 share the volume, so real results will be lower. Not affiliated with Hypixel.
