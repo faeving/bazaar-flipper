@@ -24,4 +24,8 @@ jobs:
       - if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create ${{ github.ref_name }} Coinforge.exe --title "Coinforge ${{ github.ref_name }}" --generate-notes
+        shell: bash
+        # The release may already exist if it was made on the GitHub website
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Coinforge $GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" Coinforge.exe --clobber
